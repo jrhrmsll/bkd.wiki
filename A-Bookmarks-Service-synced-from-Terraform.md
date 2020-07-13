@@ -8,7 +8,7 @@ To maintain the list of URLs a service ("bkd" for convenience) should provide an
 * Obtain a list of registered URLs
 * Add a new URL
 
-This solutions is based on the use of:
+This solution is based on:
 * **CoreDNS** for DNS service,
 * **Terraform** for IaC,
 * **Go** as the language for "bkd" service, and
