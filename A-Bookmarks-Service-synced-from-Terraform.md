@@ -84,6 +84,47 @@ corresponding to the current entries in the [example.db](https://github.com/jrhr
 ```
 
 ## Terraform
+There are multiple providers for a DNS service in Terraform: "DNS", "DNSimple", etc. and some cloud providers like AWS and GCP bring support through specific resources like "aws_route53_record" and "google_dns_record_set" respectively. Although the "DNS" provider support updates according to RFC 2136, this feature isn't implemented by CoreDNS and not direct support for it is offered.
+
+This limitation is solved by a zone file regenerate upon changes and a new SOA's version to force a refresh. Only A records will be considered.
+
+From the Terraform point of view a new record entry has an input similar to:
+```
+{
+      zone      = ".example.com."
+      name      = "bookmarks"
+      addresses = ["10.10.1.5"]
+}
+```
+later other fields will be added in relation with Bookmarks service. The above entry is transformed in the following line:
+```
+bookmarks.example.com. IN A 10.10.1.5
+```
+
+and for "real" cases an array of [entries](https://github.com/jrhrmsll/bkd/blob/master/terraform/entries.tf) should be supply.
+
+Without going to deeply the next fragment is responsible for generating the zone file:
+
+```
+data "template_file" "zone_db_tpl" {
+  template = "${file("${path.module}/zone.db.tpl")}"
+
+  vars = {
+    version = local.version,
+    records = join("\n", local.records)
+  }
+}
+
+resource "local_file" "zone_db" {
+  content  = data.template_file.zone_db_tpl.rendered
+  filename = "${path.module}/../coredns/example.db"
+}
+```
+
+The [zone.db.tpl](https://github.com/jrhrmsll/bkd/blob/master/terraform/zone.db.tpl) template is decorated with the SOA version and a list of A records. Each time `terraform plan` and `terraform apply` are execute, a new `version = formatdate("YYMMhhmmss", timestamp())` is generated and therefore the DNS entries are updated.
+
+Until now what is done is only in regard with CoreDNS management. With the entries in place the last step involve some kind of callback to publish changes to the Bookmark service. The next section describe how to update an entry.
+
 
 ## Bookmarks Service
 
