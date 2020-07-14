@@ -94,9 +94,13 @@ From the Terraform point of view a new record entry has an input similar to:
       zone      = ".example.com."
       name      = "bookmarks"
       addresses = ["10.10.1.5"]
-}
+      tags = {
+        team = "devs"
+      }
+      description = "Bookmarks Service"
+},
 ```
-later other fields will be added in relation with Bookmarks service. The above entry is transformed in the following line:
+the utility of `tags` and `description` fields will be arise later in relation with Bookmarks service. The above entry is transformed in the following line:
 ```
 bookmarks.example.com. IN A 10.10.1.5
 ```
@@ -128,9 +132,62 @@ Until now what is done covert only the management of CoreDNS. With the entries i
 
 ## Bookmarks Service
 
+This service in it's simple form only need to expose a resource, "bookmarks", allowing a POST request to add a new URL and GET request to obtain a list of them. The payload for a POST request is a JSON object with the following fields:
+```
+{
+   "url": "bookmarks.example.com",
+   "tags": {
+      "team": "devs"
+   },
+   "description": "Bookmarks Service"
+   "version": "2007181255",
+   "mode": "auto"
+}
+```
+
+The `url` field correspond to the Terraform's "name" for a record entry. The next couple of fields are the same, `version` is the SOA's version and `mode` should be "auto" to differentiate from other sources.
+
+The following Terraform fragment shown how to transform the arrays of DNS entries in the corresponding list of JSON payloads:
+```
+locals {
+...
+update_payloads = [
+    for entry in local.entries :
+    jsonencode({
+      version     = local.version
+      url        = trimsuffix(join("", [entry.name, entry.zone]), ".")
+      description = entry.description
+      tags        = entry.tags
+      mode        = "auto"
+    })
+  ]
+...
+}
+```  
+
+## Synchronization
+With the Bookmarks service in place is time to explain how to bind it and Terraform. The key here is the `null_resource`, a special resource useful to execute local or remote actions in response to other resource changes, a kind of callback. A property play an important role here,  triggers:
+> The triggers argument allows specifying an arbitrary set of values that, when changed, will cause the resource to be replaced.
+
+The following resource declaration contains the glue code:
+```
+ resource "null_resource" "bookmarks_update" {
+  count = length(local.update_payloads)
+
+  triggers = {
+    db = local.version
+  }
+
+  provisioner "local-exec" {
+    command = "curl -d '${local.update_payloads[count.index]}' -H '${local.content_type}' -X POST ${local.bookmarks_service}"
+  }
+}
+```
+
+Without further explanations the POST request is evident, with one request for each record entry. Then whenever the entries change, adding, modifying or removing a record, a service request is done updating the list of URLs.
+
+By the solution nature, a problem arise. Nothing limit the creation of the same URL multiple times. The solution is simple, the version value  increase monotonically; so after updating the URL list, another call to remove all the elements whose version is not equal or is lower is enough to keep synced with the DNS state. The "bookmarks_cleanup" resource take care of this.
 
 
-
-
-
-
+## Some considerations
+This solution, as a proof of concept has some limitations, but the principles are valid for more real cases. Of course there are other considerations like the communication of changes and the proper tagging of URLs. The means for accessing the service by final users was letting out too. But the most important point is proved, the sync of Bookmarks service from Terraform and the limit of changes to the minimum in only one place.
