@@ -129,6 +129,9 @@ The [zone.db.tpl](https://github.com/jrhrmsll/bkd/blob/master/terraform/zone.db.
 
 Until now what is done covert only the management of CoreDNS. With the entries in place the last step involve some kind of callback to publish changes to the Bookmarks service.
 
+The visual representation is the following:
+
+![](https://github.com/jrhrmsll/bkd/blob/master/terraform/graph.svg)
 
 ## Bookmarks Service
 
